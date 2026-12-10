@@ -69,6 +69,16 @@ class TaskServiceDeleteTest {
     }
 
     @Test
+    void deletesSubtasksAtAnyDepth() {
+        service.delete(root.getId());
+
+        assertThat(exists(root)).isFalse();
+        assertThat(exists(child)).isFalse();
+        assertThat(exists(grandchild)).isFalse();
+        assertThat(exists(sibling)).isFalse();
+    }
+
+    @Test
     void keepsTheRestOfTheTree() {
         service.delete(child.getId());
 
