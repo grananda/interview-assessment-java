@@ -18,7 +18,7 @@ y comprensión real, no que memorice.
 | # | Capa | Fichero / método | Qué evalúa |
 |---|------|------------------|------------|
 | 1 | Back | `TaskService.updateStatus` | Repo + `Optional` + excepción de dominio + mapeo |
-| 2 | Back | `TaskService.getStats` | **Stream API** (`groupingBy` + `counting`) |
+| 2 | Back | `TaskService.delete` | **Recursión** sobre el árbol + **transacción** |
 | 3 | Front | `TaskStore.changeStatus` | `Observable`/`subscribe` + refresco con **signals** |
 | 4 | Front | `completionPercent` (`task.model.ts`) | **Recursión** sobre estructura anidada |
 
@@ -27,9 +27,17 @@ y comprensión real, no que memorice.
 1. **`updateStatus`** — que cargue con `findById`, lance `TaskNotFoundException`
    si no existe (no un `null`), mute la entidad y persista. Bonus: que entienda
    que dentro de `@Transactional` el `save` puede ser redundante (dirty checking).
-2. **`getStats`** — que use streams y no bucles manuales; que agrupe por el
-   **valor de API** del enum (`apiValue()`), no por `name()`; que el `total`
-   cuente todo el árbol.
+   Que devuelva la tarea **con su subárbol** (`toSubtree`, igual que `findById`);
+   si la devuelve con `subtasks` vacío, una tarea con hijos parecería una hoja.
+2. **`delete`** — que lance `TaskNotFoundException` si no existe, que borre la
+   tarea **con todos sus descendientes** (no solo los hijos directos) y que borre
+   **primero los hijos** y luego el padre. Debe añadir él mismo `@Transactional`
+   (el enunciado lo pide, pero el método viene sin anotar). Señal de alarma: borrar
+   solo la tarea; en SQLite las FK no se aplican por defecto y quedarían
+   subtareas huérfanas sin ningún error. La solución de referencia añade una
+   consulta derivada `findByParent` al repositorio y recursa. Bonus: que vea que
+   lanza una query por tarea y proponga cargar todo una vez e indexar por
+   `parentId`, como hace el mapper.
 3. **`changeStatus`** — que se **suscriba**, refresque en `next` (no antes) y
    gestione el `error`. Señal de alarma: olvidar el refresco o no manejar el error.
 4. **`completionPercent`** — recursión correcta que incluye el nodo **y** todos
@@ -68,6 +76,32 @@ y comprensión real, no que memorice.
   plana (`groupingBy` por `parentId`) en vez de navegar hijos lazy.
 - **¿Por qué leer `parent.getId()` no dispara una query?** El id está en la FK; el
   proxy lazy lo conoce sin inicializarse.
+- **Explica el `TaskMapper`.** Es la pregunta que más cuesta; guíala por pasos:
+  1. En BD cada task apunta **hacia arriba** (`parent_id`); en el DTO cada task
+     apunta **hacia abajo** (`subtasks`). El mapper invierte la flecha.
+  2. **Indexar:** `groupingBy(parentIdOf)` → mapa `parentId → hijos directos`.
+     Las raíces van bajo la clave `ROOT = 0L` porque `groupingBy` no admite
+     claves `null` (los ids reales empiezan en 1).
+  3. **Construir:** desde las raíces, para cada task se buscan sus hijos usando
+     **su propio id** como `parentId` (`childrenOf(task.getId(), …)`).
+  4. **Caso base:** una hoja no está en el mapa → `getOrDefault` da lista vacía
+     y la recursión se detiene. La recursión es **indirecta**
+     (`toResponse` → `childrenOf` → `toResponse`).
+
+  Ejemplo con los datos del `DataSeeder`:
+  ```
+   filas (id, parent_id)   childrenByParentId     árbol (DTO)
+   1  null                 0 (ROOT) → [1, 5]      1 Build the platform
+   2  1                    1        → [2, 4]      ├─ 2 Set up the monorepo
+   3  2                    2        → [3]         │  └─ 3 Configure Turborepo
+   4  1                    5        → [6]         └─ 4 Wire the tasks endpoint
+   5  null                 6        → [7]         5 Ship the mobile app
+   6  5                                           └─ 6 Design the task list screen
+   7  6                                              └─ 7 Add pull-to-refresh
+  ```
+  Preguntas de seguimiento: ¿por qué el DTO no puede tener recursión infinita
+  con Jackson? (solo apunta hacia abajo). ¿Qué complejidad tiene? (O(n): cada
+  task se agrupa una vez y se visita una vez).
 - **Alternativas para cargar el árbol.** Busca que mencione recursive CTE
   (`WITH RECURSIVE`) y sus trade-offs frente a "traer todo y montar en memoria".
 
@@ -75,11 +109,18 @@ y comprensión real, no que memorice.
 - **¿Qué hace `@Transactional(readOnly = true)`?** Sin flush/dirty-check, hint al
   driver; para lecturas. **¿Y por qué `updateStatus` es de escritura?** Porque
   persiste el cambio.
+- **¿Por qué `delete` necesita `@Transactional`?** Borra varias filas: sin
+  transacción, cada `repository.delete` va en la suya y un fallo a mitad deja el
+  árbol a medias. Con ella, o se borra todo o nada.
+- **¿Por qué hijos primero?** Si se borra antes el padre, las subtareas quedan
+  apuntando a una fila que no existe (FK rota, o huérfanas en SQLite).
+- **Alternativas:** `ON DELETE CASCADE` en la FK (`@OnDelete`), `cascade = REMOVE`
+  con un `@OneToMany` hacia los hijos, o una recursive CTE. ¿Trade-offs?
 
 ### Streams
-- **Explica `getStats`.** `groupingBy(clasificador, counting())` → mapa de conteos.
-- **¿Por qué la clave del mapa es un `String` y no el enum?** Para un JSON estable
-  en snake_case y evitar sutilezas de Jackson con claves enum.
+- **¿Qué hace `groupingBy` en el mapper y en `delete`?** Agrupa la lista plana
+  por `parentId` → `Map<Long, List<Task>>`; es el índice que permite recorrer el
+  árbol sin una query por nivel.
 
 ### Manejo de errores
 - **¿Qué es `ProblemDetail`?** RFC 7807, formato estándar de errores HTTP.
@@ -146,7 +187,7 @@ y comprensión real, no que memorice.
 
 ### Recursión en TS
 - **`completionPercent`.** Aplana el subárbol (`flatten`/`flatMap`), filtra `done`,
-  redondea. Gemelo del `getStats` con streams del backend.
+  redondea. Gemelo del recorrido del árbol que hacen el mapper y `delete` en el backend.
 
 ---
 
@@ -157,11 +198,13 @@ y comprensión real, no que memorice.
   front.) ¿Cómo lo endurecerías? (OpenAPI + generación de tipos.)
 - **El árbol se monta en memoria.** ¿Hasta qué tamaño aguanta? ¿Cuándo pasarías a
   paginación / carga perezosa por nivel / recursive CTE?
-- **Estrategia de tests.** Back: unit del servicio con Mockito, slice de controller
-  (`@WebMvcTest`), `contextLoads`. Front: función pura (`completionPercent`) y store
+- **Estrategia de tests.** Back: unit del servicio y del mapper, slice de controller
+  (`@WebMvcTest`), integración contra BD real para `delete` (`@SpringBootTest` +
+  `@Transactional`), `contextLoads`. ¿Por qué `delete` se prueba contra BD y no
+  con mocks? (para no atar el test a una implementación concreta). Front: función pura (`completionPercent`) y store
   con `TaskService` mockeado. ¿Qué añadirían (e2e, componente recursivo)?
-- **Si esto creciera:** ¿mover/reparentar tasks? (validar ciclos), ¿borrado en
-  cascada?, ¿optimistic locking?
+- **Si esto creciera:** ¿mover/reparentar tasks? (validar ciclos), ¿borrado
+  lógico en vez de físico?, ¿optimistic locking?
 
 ---
 

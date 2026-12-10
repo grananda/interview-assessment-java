@@ -1,6 +1,9 @@
 package com.nttdata.assessment.tasks.controller;
 
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -54,6 +57,23 @@ class TaskControllerTest {
         when(taskService.findById(99L)).thenThrow(new TaskNotFoundException(99L));
 
         mockMvc.perform(get("/tasks/99"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Task 99 not found"));
+    }
+
+    @Test
+    void deleteReturns204() throws Exception {
+        mockMvc.perform(delete("/tasks/1"))
+                .andExpect(status().isNoContent());
+
+        verify(taskService).delete(1L);
+    }
+
+    @Test
+    void deleteReturnsProblemDetail404WhenTaskMissing() throws Exception {
+        doThrow(new TaskNotFoundException(99L)).when(taskService).delete(99L);
+
+        mockMvc.perform(delete("/tasks/99"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.detail").value("Task 99 not found"));
     }

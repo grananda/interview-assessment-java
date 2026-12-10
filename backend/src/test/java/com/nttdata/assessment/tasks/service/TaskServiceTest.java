@@ -7,7 +7,6 @@ import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -21,7 +20,6 @@ import com.nttdata.assessment.tasks.domain.Task;
 import com.nttdata.assessment.tasks.domain.TaskPriority;
 import com.nttdata.assessment.tasks.domain.TaskStatus;
 import com.nttdata.assessment.tasks.dto.TaskResponse;
-import com.nttdata.assessment.tasks.dto.TaskStatsResponse;
 import com.nttdata.assessment.tasks.error.TaskNotFoundException;
 import com.nttdata.assessment.tasks.mapper.TaskMapper;
 import com.nttdata.assessment.tasks.repository.TaskRepository;
@@ -74,29 +72,6 @@ class TaskServiceTest {
 
             assertThatThrownBy(() -> service.updateStatus(99L, TaskStatus.DONE))
                     .isInstanceOf(TaskNotFoundException.class);
-        }
-    }
-
-    // 🎯 CANDIDATE TASK 2 — these fail until getStats is implemented.
-    @Nested
-    class GetStats {
-
-        @Test
-        void aggregatesCountsByStatusAndPriority() {
-            when(taskRepository.findAll()).thenReturn(List.of(
-                    sampleTask(TaskStatus.DONE, TaskPriority.HIGH),
-                    sampleTask(TaskStatus.DONE, TaskPriority.LOW),
-                    sampleTask(TaskStatus.TODO, TaskPriority.HIGH)));
-
-            TaskStatsResponse stats = service.getStats();
-
-            assertThat(stats.total()).isEqualTo(3);
-            assertThat(stats.byStatus())
-                    .containsEntry("done", 2L)
-                    .containsEntry("todo", 1L);
-            assertThat(stats.byPriority())
-                    .containsEntry("high", 2L)
-                    .containsEntry("low", 1L);
         }
     }
 }

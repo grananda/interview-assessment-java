@@ -22,4 +22,6 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
     @Override
     @EntityGraph(attributePaths = "project")
     Optional<Task> findById(Long id);
+
+    List<Task> findByParent(Task parent);
 }

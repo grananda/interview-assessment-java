@@ -1,8 +1,6 @@
 package com.nttdata.assessment.tasks.service;
 
 import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -10,7 +8,6 @@ import org.springframework.transaction.annotation.Transactional;
 import com.nttdata.assessment.tasks.domain.Task;
 import com.nttdata.assessment.tasks.domain.TaskStatus;
 import com.nttdata.assessment.tasks.dto.TaskResponse;
-import com.nttdata.assessment.tasks.dto.TaskStatsResponse;
 import com.nttdata.assessment.tasks.error.TaskNotFoundException;
 import com.nttdata.assessment.tasks.mapper.TaskMapper;
 import com.nttdata.assessment.tasks.repository.TaskRepository;
@@ -61,31 +58,27 @@ public class TaskService {
                 .orElseThrow(() -> new TaskNotFoundException(id));
 
         task.setStatus(status);
-        Task saved = taskRepository.save(task);
-        return taskMapper.toResponse(saved);
+        taskRepository.save(task);
+
+        return taskMapper.toSubtree(task, taskRepository.findAll());
     }
 
     /**
-     * 🎯 CANDIDATE TASK 2 — aggregate task statistics using the Stream API.
+     * 🎯 CANDIDATE TASK 2 — delete a task.
      *
-     * <p>Implement it so it returns a {@link TaskStatsResponse} with:
+     * <p>Implement it so it:
      * <ul>
-     *   <li>{@code total}: the number of tasks (the whole tree counts),</li>
-     *   <li>{@code byStatus}: count per status, keyed by the enum's API value
-     *       (e.g. {@code "in_progress"}),</li>
-     *   <li>{@code byPriority}: count per priority, keyed by its API value.</li>
+     *   <li>raises {@link TaskNotFoundException} when the task does not exist,</li>
+     *   <li>deletes the task together with all its subtasks, at any depth,</li>
+     *   <li>runs as a single transaction: either everything is deleted or nothing is.</li>
      * </ul>
-     * Hint: {@code taskRepository.findAll()} + {@code Collectors.groupingBy(..., counting())}.
      */
-    @Transactional(readOnly = true)
-    public TaskStatsResponse getStats() {
-        List<Task> all = taskRepository.findAll();
+    @Transactional
+    public void delete(long id) {
+        Task task = taskRepository.findById(id)
+                .orElseThrow(() -> new TaskNotFoundException(id));
 
-        Map<String, Long> byStatus = all.stream()
-                .collect(Collectors.groupingBy(task -> task.getStatus().apiValue(), Collectors.counting()));
-        Map<String, Long> byPriority = all.stream()
-                .collect(Collectors.groupingBy(task -> task.getPriority().apiValue(), Collectors.counting()));
-
-        return new TaskStatsResponse(all.size(), byStatus, byPriority);
+        taskRepository.findByParent(task).forEach(it->taskRepository.delete(it));
+        taskRepository.delete(task);
     }
 }
