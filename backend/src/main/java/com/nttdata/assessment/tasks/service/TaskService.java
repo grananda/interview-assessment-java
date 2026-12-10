@@ -8,7 +8,6 @@ import org.springframework.transaction.annotation.Transactional;
 import com.nttdata.assessment.tasks.domain.Task;
 import com.nttdata.assessment.tasks.domain.TaskStatus;
 import com.nttdata.assessment.tasks.dto.TaskResponse;
-import com.nttdata.assessment.tasks.dto.TaskStatsResponse;
 import com.nttdata.assessment.tasks.error.TaskNotFoundException;
 import com.nttdata.assessment.tasks.mapper.TaskMapper;
 import com.nttdata.assessment.tasks.repository.TaskRepository;
@@ -59,19 +58,16 @@ public class TaskService {
     }
 
     /**
-     * 🎯 CANDIDATE TASK 2 — aggregate task statistics using the Stream API.
+     * 🎯 CANDIDATE TASK 2 — delete a task.
      *
-     * <p>Implement it so it returns a {@link TaskStatsResponse} with:
+     * <p>Implement it so it:
      * <ul>
-     *   <li>{@code total}: the number of tasks (the whole tree counts),</li>
-     *   <li>{@code byStatus}: count per status, keyed by the enum's API value
-     *       (e.g. {@code "in_progress"}),</li>
-     *   <li>{@code byPriority}: count per priority, keyed by its API value.</li>
+     *   <li>raises {@link TaskNotFoundException} when the task does not exist,</li>
+     *   <li>deletes the task together with all its subtasks, at any depth,</li>
+     *   <li>runs as a single transaction: either everything is deleted or nothing is.</li>
      * </ul>
-     * Hint: {@code taskRepository.findAll()} + {@code Collectors.groupingBy(..., counting())}.
      */
-    @Transactional(readOnly = true)
-    public TaskStatsResponse getStats() {
-        throw new UnsupportedOperationException("TODO (candidate): implement getStats with the Stream API");
+    public void delete(long id) {
+        throw new UnsupportedOperationException("TODO (candidate): implement delete");
     }
 }
