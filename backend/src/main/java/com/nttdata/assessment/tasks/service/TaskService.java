@@ -78,7 +78,11 @@ public class TaskService {
         Task task = taskRepository.findById(id)
                 .orElseThrow(() -> new TaskNotFoundException(id));
 
-        taskRepository.findByParent(task).forEach(it->taskRepository.delete(it));
+        deleteWithSubtasks(task);
+    }
+
+    private void deleteWithSubtasks(Task task) {
+        taskRepository.findByParent(task).forEach(this::deleteWithSubtasks);
         taskRepository.delete(task);
     }
 }
